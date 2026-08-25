@@ -3146,7 +3146,7 @@
                         class="primary-btn"
                         onclick="downloadTicketImage()"
                     >
-                        Descargar mi pase 💙
+                        Guardar mi pase 💙
                     </button>
 
                     <p
@@ -4150,62 +4150,376 @@ document.getElementById(
 
     async function downloadTicketImage(){
 
-    const card =
-        document.getElementById(
-            "downloadTicketCard"
-        );
+        const card =
+            document.getElementById(
+                "downloadTicketCard"
+            );
 
-    /*
-     * Esperamos a que los logos
-     * estén completamente cargados.
-     */
-    const images =
-        card.querySelectorAll("img");
 
-    await Promise.all(
-        [...images].map(img => {
+        /*
+         * Detectamos iPhone/iPad porque Safari móvil
+         * puede bloquear una descarga creada después de
+         * una operación asíncrona como html2canvas().
+         *
+         * Abrimos una pestaña vacía AHORA, mientras el clic
+         * del usuario todavía cuenta como interacción directa.
+         */
+        const isIOS =
+            /iPad|iPhone|iPod/.test(navigator.userAgent)
+            ||
+            (
+                navigator.platform === "MacIntel"
+                && navigator.maxTouchPoints > 1
+            );
 
-            if(img.complete){
-                return Promise.resolve();
+
+        let iosPreviewWindow = null;
+
+
+        if(isIOS){
+
+            iosPreviewWindow =
+                window.open(
+                    "",
+                    "_blank"
+                );
+
+
+            if(iosPreviewWindow){
+
+                iosPreviewWindow.document.write(`
+                    <!doctype html>
+                    <html lang="es">
+                    <head>
+                        <meta name="viewport" content="width=device-width, initial-scale=1">
+                        <title>Generando pase...</title>
+                        <style>
+                            html,body{
+                                margin:0;
+                                min-height:100%;
+                                background:#020814;
+                                color:white;
+                                font-family:Arial,sans-serif;
+                            }
+                            body{
+                                min-height:100vh;
+                                display:flex;
+                                align-items:center;
+                                justify-content:center;
+                                text-align:center;
+                                padding:30px;
+                            }
+                            .box{
+                                max-width:420px;
+                            }
+                            .icon{
+                                font-size:48px;
+                                margin-bottom:18px;
+                            }
+                            p{
+                                color:#a9bad2;
+                                line-height:1.5;
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="box">
+                            <div class="icon">💙</div>
+                            <h2>Generando tu pase...</h2>
+                            <p>En un momento aparecerá aquí la imagen.</p>
+                        </div>
+                    </body>
+                    </html>
+                `);
+
+                iosPreviewWindow.document.close();
+
             }
 
-            return new Promise(resolve => {
-
-                img.onload = resolve;
-                img.onerror = resolve;
-
-            });
-
-        })
-    );
+        }
 
 
-    const canvas =
-        await html2canvas(
-            card,
-            {
-                scale:2,
-                backgroundColor:null,
-                logging:false
+        try{
+
+            /*
+             * Esperamos que todos los logos embebidos
+             * estén listos antes de tomar la captura.
+             */
+            const images =
+                card.querySelectorAll(
+                    "img"
+                );
+
+
+            await Promise.all(
+                [...images].map(img => {
+
+                    if(
+                        img.complete
+                        && img.naturalWidth > 0
+                    ){
+
+                        return Promise.resolve();
+
+                    }
+
+
+                    return new Promise(resolve => {
+
+                        const finish = () => resolve();
+
+                        img.addEventListener(
+                            "load",
+                            finish,
+                            { once:true }
+                        );
+
+                        img.addEventListener(
+                            "error",
+                            finish,
+                            { once:true }
+                        );
+
+                    });
+
+                })
+            );
+
+
+            const canvas =
+                await html2canvas(
+                    card,
+                    {
+                        scale:2,
+                        backgroundColor:null,
+                        logging:false,
+                        useCORS:false,
+                        allowTaint:false
+                    }
+                );
+
+
+            const blob =
+                await new Promise(resolve => {
+
+                    canvas.toBlob(
+                        resolve,
+                        "image/png",
+                        1
+                    );
+
+                });
+
+
+            if(!blob){
+
+                throw new Error(
+                    "No fue posible crear la imagen PNG."
+                );
+
             }
-        );
 
 
-    const link =
-        document.createElement("a");
+            const fileName =
+                "Invitacion_Cruz_Azul_vs_Santos.png";
 
-    link.download =
-        "Invitacion_Cruz_Azul_vs_Santos.png";
 
-    link.href =
-        canvas.toDataURL(
-            "image/png",
-            1
-        );
+            const file =
+                new File(
+                    [blob],
+                    fileName,
+                    {
+                        type:"image/png"
+                    }
+                );
 
-    link.click();
 
-}
+            /* =====================================================
+               1. CELULAR: MENÚ NATIVO DE COMPARTIR
+            ===================================================== */
+
+            if(
+                navigator.share
+                && navigator.canShare
+                && navigator.canShare({ files:[file] })
+            ){
+
+                try{
+
+                    await navigator.share({
+                        files:[file],
+                        title:"Nuestra cita 💙",
+                        text:"Cruz Azul vs Santos ⚽💙"
+                    });
+
+
+                    if(
+                        iosPreviewWindow
+                        && !iosPreviewWindow.closed
+                    ){
+
+                        iosPreviewWindow.close();
+
+                    }
+
+
+                    return;
+
+                }
+                catch(error){
+
+                    /*
+                     * Si la persona cerró voluntariamente
+                     * el menú de compartir, no mostramos error.
+                     */
+                    if(error.name === "AbortError"){
+
+                        if(
+                            iosPreviewWindow
+                            && !iosPreviewWindow.closed
+                        ){
+
+                            iosPreviewWindow.close();
+
+                        }
+
+                        return;
+
+                    }
+
+
+                    console.warn(
+                        "No se pudo usar el menú de compartir:",
+                        error
+                    );
+
+                    /*
+                     * Continuamos con el fallback de abajo.
+                     */
+                }
+
+            }
+
+
+            /* =====================================================
+               2. iPHONE / iPAD: ABRIR PNG PARA GUARDARLO
+            ===================================================== */
+
+            const blobUrl =
+                URL.createObjectURL(
+                    blob
+                );
+
+
+            if(isIOS){
+
+                if(iosPreviewWindow){
+
+                    iosPreviewWindow.location.href =
+                        blobUrl;
+
+
+                    /*
+                     * No revocamos inmediatamente el Blob URL
+                     * porque Safari necesita tiempo para cargarlo.
+                     */
+                    setTimeout(
+                        ()=>{
+                            URL.revokeObjectURL(
+                                blobUrl
+                            );
+                        },
+                        60000
+                    );
+
+
+                    return;
+
+                }
+
+
+                /*
+                 * Si Safari bloqueó la pestaña, mostramos
+                 * la imagen en la pestaña actual como último recurso.
+                 */
+                window.location.href =
+                    blobUrl;
+
+
+                return;
+
+            }
+
+
+            /* =====================================================
+               3. ANDROID / COMPUTADORA: DESCARGA NORMAL
+            ===================================================== */
+
+            const link =
+                document.createElement(
+                    "a"
+                );
+
+
+            link.href =
+                blobUrl;
+
+
+            link.download =
+                fileName;
+
+
+            link.style.display =
+                "none";
+
+
+            document.body.appendChild(
+                link
+            );
+
+
+            link.click();
+
+
+            link.remove();
+
+
+            setTimeout(
+                ()=>{
+                    URL.revokeObjectURL(
+                        blobUrl
+                    );
+                },
+                5000
+            );
+
+        }
+        catch(error){
+
+            console.error(
+                "Error generando el pase:",
+                error
+            );
+
+
+            if(
+                iosPreviewWindow
+                && !iosPreviewWindow.closed
+            ){
+
+                iosPreviewWindow.close();
+
+            }
+
+
+            alert(
+                "No pude generar el pase en este momento. Intenta nuevamente."
+            );
+
+        }
+
+    }
+
 
     /* =========================================================
        SWIPE
